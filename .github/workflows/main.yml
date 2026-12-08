@@ -1,0 +1,57 @@
+name: Build Telegram APK
+
+on:
+  push:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. 拉取代码
+        uses: actions/checkout@v4
+        with:
+          submodules: 'recursive'
+
+      - name: 2. 设置 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: 3. 设置 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 4. 接受许可
+        run: yes | sdkmanager --licenses || true
+
+      - name: 5. 写入签名文件
+        run: |
+          mkdir -p TMessagesProj/config
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > TMessagesProj/config/release.keystore
+
+      - name: 6. 写入签名密码
+        run: |
+          echo "RELEASE_STORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> gradle.properties
+          echo "RELEASE_KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> gradle.properties
+          echo "RELEASE_KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> gradle.properties
+
+      - name: 7. 替换 API 凭据
+        run: |
+          sed -i "s/YOUR_API_ID/${{ secrets.TELEGRAM_API_ID }}/g" TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java || true
+          sed -i "s/YOUR_API_HASH/${{ secrets.TELEGRAM_API_HASH }}/g" TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java || true
+
+      - name: 8. 关闭混淆（关键）
+        run: |
+          sed -i 's/minifyEnabled true/minifyEnabled false/g' TMessagesProj/build.gradle
+
+      - name: 9. 开始编译
+        run: chmod +x gradlew && ./gradlew TMessagesProj:assembleRelease
+
+      - name: 10. 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-NoObfuscation-APK
+          path: TMessagesProj/build/outputs/apk/release/*.apk
